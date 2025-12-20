@@ -2,36 +2,56 @@ import pandas as pd
 from pathlib import Path
 from src.utils.db import get_engine
 from src.utils.logging import get_logger
-from src.utils.sql import load_named_queries
+from typing import List
 
 logger = get_logger(__name__)
 
-REPORTS_DIR = Path("data/reports")
-REPORTS_DIR.mkdir(exist_ok=True)
-
-SQL_PATH = "sql/analytics.sql"
-QUERIES = load_named_queries(SQL_PATH)
-
-
-def run_monthly_reports(start_date: str, end_date: str) -> list[str]:
+def run_all_analytics(start_date: str, end_date: str, output_dir: Path) -> List[str]:
+    """
+    Runs analytics queries against the Mart layer and saves results as CSVs.
+    """
     engine = get_engine()
     outputs = []
+    
+    # We define the queries here to target the Mart tables specifically.
+    # This is much faster than scanning 32M rows in the Fact table.
+    queries = {
+        "top_10_movies": """
+            SELECT title, num_ratings, avg_rating 
+            FROM mart.movie_performance 
+            ORDER BY avg_rating DESC LIMIT 10
+        """,
+        "genre_popularity": """
+            SELECT genre, total_ratings, avg_rating 
+            FROM mart.genre_performance 
+            ORDER BY total_ratings DESC LIMIT 10
+        """,
+        "monthly_trending": f"""
+            SELECT title, total_ratings, avg_rating 
+            FROM mart.monthly_movie_summary 
+            WHERE month_name = TO_CHAR(CAST('{start_date}' AS DATE), 'Month')
+            ORDER BY total_ratings DESC LIMIT 10
+        """
+    }
 
-    for name, sql in QUERIES.items():
-        logger.info("Running analytics: %s", name)
+    for name, sql in queries.items():
+        logger.info(f"🚀 Running analytics: {name}")
 
-        df = pd.read_sql(
-            sql,
-            engine,
-            params={"start": start_date, "end": end_date}
-        )
+        try:
+            # Execute query and load into Dataframe
+            df = pd.read_sql(sql, engine)
 
-        output_file = REPORTS_DIR / f"{name}_{start_date}.csv"
-        df.to_csv(output_file, index=False)
+            # Define filename
+            file_name = f"{name}_{start_date.replace('-', '')}.csv"
+            output_file = output_dir / file_name
+            
+            # Save to CSV
+            df.to_csv(output_file, index=False)
 
-        logger.info(
-            "Saved %s (%d rows)", output_file, len(df)
-        )
-        outputs.append(str(output_file))
+            logger.info(f"✅ Saved {file_name} ({len(df)} rows)")
+            outputs.append(str(output_file))
+            
+        except Exception as e:
+            logger.error(f"Failed to run {name}: {e}")
 
     return outputs

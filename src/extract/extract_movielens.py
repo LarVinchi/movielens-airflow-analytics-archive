@@ -61,12 +61,12 @@ def extract_required_files():
 
     logger.info("Extraction completed.")
 
-def main():
+def run_extraction():
+    """Wrapper function for Airflow to call"""
     logger.info("Starting MovieLens extraction process")
     download_zip()
     extract_required_files()
     logger.info("MovieLens extraction process completed")
 
-
 if __name__ == "__main__":
-    main()
+    run_extraction()
